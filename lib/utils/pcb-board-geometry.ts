@@ -17,6 +17,7 @@ import type {
 } from "circuit-json"
 import type { BoundingBox, STLMesh, Triangle } from "../types"
 import { cutBoardMeshOutsideBoardBoundary } from "./cut-board-mesh-outside-board-boundary"
+import { getPlatedHoleDrillDimensions } from "./getPlatedHoleDrillDimensions"
 import {
   hasBoundaryCrossingLoops,
   hasOverlappingHoleLoops,
@@ -272,71 +273,41 @@ export const createHoleGeoms = (
     const relX = plated.x - boardCenter.x + holeOffsetX
     const relY = -(plated.y - boardCenter.y + holeOffsetY)
 
-    if (plated.shape === "oval") {
-      const holeWidth =
-        getNumberProperty(platedRecord, "hole_width") ??
-        getNumberProperty(platedRecord, "outer_width") ??
-        getNumberProperty(platedRecord, "hole_diameter") ??
-        getNumberProperty(platedRecord, "outer_diameter") ??
-        0
-      const holeHeight =
-        getNumberProperty(platedRecord, "hole_height") ??
-        getNumberProperty(platedRecord, "outer_height") ??
-        getNumberProperty(platedRecord, "hole_diameter") ??
-        getNumberProperty(platedRecord, "outer_diameter") ??
-        0
-      if (!holeWidth || !holeHeight) continue
+    const drill = getPlatedHoleDrillDimensions(plated)
+    if (!drill) continue
 
-      const rotation = getNumberProperty(platedRecord, "ccw_rotation") ?? 0
-      const rotationRad = -(rotation * Math.PI) / 180
+    if (drill.kind === "oval") {
       holeGeoms.push(
         createEllipseHole(
           relX,
           relY,
-          holeWidth,
-          holeHeight,
+          drill.width,
+          drill.height,
           thickness,
           segments,
-          rotationRad,
+          drill.rotationRad,
         ),
       )
       continue
     }
 
-    if (plated.shape === "pill" || plated.shape === "pill_hole_with_rect_pad") {
-      const holeWidth =
-        getNumberProperty(platedRecord, "hole_width") ??
-        getNumberProperty(platedRecord, "outer_diameter") ??
-        0
-      const holeHeight =
-        getNumberProperty(platedRecord, "hole_height") ??
-        getNumberProperty(platedRecord, "hole_diameter") ??
-        0
-      if (!holeWidth || !holeHeight) continue
-
-      const rotation = getNumberProperty(platedRecord, "ccw_rotation") ?? 0
-      const rotationRad = -(rotation * Math.PI) / 180
+    if (drill.kind === "pill") {
       holeGeoms.push(
         createPillHoleWithSegments(
           relX,
           relY,
-          holeWidth,
-          holeHeight,
+          drill.width,
+          drill.height,
           thickness,
-          rotationRad,
+          drill.rotationRad,
           segments,
         ),
       )
       continue
     }
 
-    const diameter =
-      getNumberProperty(platedRecord, "hole_diameter") ??
-      getNumberProperty(platedRecord, "outer_diameter")
-    if (!diameter) continue
-
     holeGeoms.push(
-      createCircularHole(relX, relY, diameter / 2, thickness, segments),
+      createCircularHole(relX, relY, drill.diameter / 2, thickness, segments),
     )
   }
 

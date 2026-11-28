@@ -1,4 +1,5 @@
-import type { PcbPlatedHole, PcbHole } from "circuit-json"
+import type { PcbHole, PcbPlatedHole } from "circuit-json"
+import { getPlatedHoleDrillDimensions } from "./getPlatedHoleDrillDimensions"
 import {
   createCircleLoop,
   createEllipseLoop,
@@ -122,70 +123,40 @@ export const createHoleLoops = ({
     const relX = plated.x - boardCenter.x + holeOffsetX
     const relY = -(plated.y - boardCenter.y + holeOffsetY)
 
-    if (plated.shape === "oval") {
-      const holeWidth =
-        getNumberProperty(platedRecord, "hole_width") ??
-        getNumberProperty(platedRecord, "outer_width") ??
-        getNumberProperty(platedRecord, "hole_diameter") ??
-        getNumberProperty(platedRecord, "outer_diameter") ??
-        0
-      const holeHeight =
-        getNumberProperty(platedRecord, "hole_height") ??
-        getNumberProperty(platedRecord, "outer_height") ??
-        getNumberProperty(platedRecord, "hole_diameter") ??
-        getNumberProperty(platedRecord, "outer_diameter") ??
-        0
-      if (!holeWidth || !holeHeight) continue
+    const drill = getPlatedHoleDrillDimensions(plated)
+    if (!drill) continue
 
-      const rotation = getNumberProperty(platedRecord, "ccw_rotation") ?? 0
-      const rotationRad = -(rotation * Math.PI) / 180
+    if (drill.kind === "oval") {
       let loop = createEllipseLoop({
         center: { x: 0, y: 0 },
-        width: holeWidth,
-        height: holeHeight,
+        width: drill.width,
+        height: drill.height,
         segments,
       })
-      if (rotationRad !== 0) {
-        loop = rotateLoop({ loop, angle: rotationRad })
+      if (drill.rotationRad !== 0) {
+        loop = rotateLoop({ loop, angle: drill.rotationRad })
       }
       loops.push(translateLoop({ loop, offset: { x: relX, y: relY } }))
       continue
     }
 
-    if (plated.shape === "pill" || plated.shape === "pill_hole_with_rect_pad") {
-      const holeWidth =
-        getNumberProperty(platedRecord, "hole_width") ??
-        getNumberProperty(platedRecord, "outer_diameter") ??
-        0
-      const holeHeight =
-        getNumberProperty(platedRecord, "hole_height") ??
-        getNumberProperty(platedRecord, "hole_diameter") ??
-        0
-      if (!holeWidth || !holeHeight) continue
-
-      const rotation = getNumberProperty(platedRecord, "ccw_rotation") ?? 0
-      const rotationRad = -(rotation * Math.PI) / 180
+    if (drill.kind === "pill") {
       let loop = createRoundedRectLoop({
-        width: holeWidth,
-        height: holeHeight,
+        width: drill.width,
+        height: drill.height,
         segments,
       })
-      if (rotationRad !== 0) {
-        loop = rotateLoop({ loop, angle: rotationRad })
+      if (drill.rotationRad !== 0) {
+        loop = rotateLoop({ loop, angle: drill.rotationRad })
       }
       loops.push(translateLoop({ loop, offset: { x: relX, y: relY } }))
       continue
     }
-
-    const diameter =
-      getNumberProperty(platedRecord, "hole_diameter") ??
-      getNumberProperty(platedRecord, "outer_diameter")
-    if (!diameter) continue
 
     loops.push(
       createCircleLoop({
         center: { x: relX, y: relY },
-        radius: diameter / 2,
+        radius: drill.diameter / 2,
         segments,
       }),
     )
