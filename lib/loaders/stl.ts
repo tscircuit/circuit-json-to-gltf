@@ -44,22 +44,35 @@ function parseSTL(
   transform?: CoordinateTransformConfig,
 ): STLMesh {
   const view = new DataView(buffer)
+  const decodedText = new TextDecoder()
+    .decode(buffer)
+    .replace(/^\uFEFF/, "")
+    .trimStart()
 
-  // Check if it's binary STL (first 5 bytes should not be "solid")
-  const header = new TextDecoder().decode(buffer.slice(0, 5))
-
-  if (header.toLowerCase() === "solid") {
-    return parseASCIISTL(buffer, transform)
-  } else {
+  if (
+    buffer.byteLength >= 84 &&
+    84 + view.getUint32(80, true) * 50 === buffer.byteLength &&
+    !/\bfacet\s+normal\b/i.test(decodedText)
+  ) {
     return parseBinarySTL(view, transform)
   }
+
+  if (
+    buffer.byteLength < 84 ||
+    (/^solid(?:\s|$)/i.test(decodedText) &&
+      /\bfacet\s+normal\b|\bendsolid\b/i.test(decodedText))
+  ) {
+    return parseASCIISTL(buffer, transform)
+  }
+
+  return parseBinarySTL(view, transform)
 }
 
 function parseASCIISTL(
   buffer: ArrayBuffer,
   transform?: CoordinateTransformConfig,
 ): STLMesh {
-  const text = new TextDecoder().decode(buffer)
+  const text = new TextDecoder().decode(buffer).replace(/^\uFEFF/, "")
   const lines = text.split("\n").map((line) => line.trim())
 
   const triangles: Triangle[] = []
@@ -68,45 +81,41 @@ function parseASCIISTL(
   while (i < lines.length) {
     const line = lines[i]
 
-    if (line && line.startsWith("facet normal")) {
+    if (line && /^facet\s+normal\b/i.test(line)) {
       const normalMatch = line.match(
-        /facet normal\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)/,
+        /^facet\s+normal\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)/i,
       )
       const normal: Point3 = normalMatch
         ? {
-            x: parseFloat(normalMatch[1]!),
-            y: parseFloat(normalMatch[2]!),
-            z: parseFloat(normalMatch[3]!),
+            x: Number(normalMatch[1]),
+            y: Number(normalMatch[2]),
+            z: Number(normalMatch[3]),
           }
         : { x: 0, y: 0, z: 1 }
 
-      i++ // skip to outer loop
+      i++
       const vertices: Point3[] = []
 
-      while (
-        i < lines.length &&
-        lines[i] &&
-        !lines[i]!.startsWith("endfacet")
-      ) {
-        const vertexLine = lines[i]!
-        if (vertexLine.startsWith("vertex")) {
-          const vertexMatch = vertexLine.match(
-            /vertex\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)/,
-          )
-          if (vertexMatch) {
-            vertices.push({
-              x: parseFloat(vertexMatch[1]!),
-              y: parseFloat(vertexMatch[2]!),
-              z: parseFloat(vertexMatch[3]!),
-            })
-          }
+      while (i < lines.length) {
+        const vertexLine = lines[i]
+        if (!vertexLine || /^endfacet\b/i.test(vertexLine)) break
+        const vertexMatch = vertexLine.match(
+          /^vertex\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)/i,
+        )
+        if (vertexMatch) {
+          vertices.push({
+            x: Number(vertexMatch[1]),
+            y: Number(vertexMatch[2]),
+            z: Number(vertexMatch[3]),
+          })
         }
         i++
       }
 
-      if (vertices.length === 3) {
+      const [v0, v1, v2] = vertices
+      if (v0 && v1 && v2 && vertices.length === 3) {
         triangles.push({
-          vertices: [vertices[0]!, vertices[1]!, vertices[2]!],
+          vertices: [v0, v1, v2],
           normal,
         })
       }
