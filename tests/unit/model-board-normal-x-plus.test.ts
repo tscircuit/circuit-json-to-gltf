@@ -15,6 +15,8 @@ test("getDefaultModelTransform returns IDENTITY for x+ board normal so +X rotate
     pcb_component_id: "pcb_1",
     source_component_id: "src_1",
     position: { x: 0, y: 0, z: 0 },
+    model_object_fit: "contain_within_bounds",
+    anchor_alignment: "center",
     model_board_normal_direction: "x+",
   }
 
