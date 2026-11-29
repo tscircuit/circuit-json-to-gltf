@@ -21,6 +21,7 @@ export function getDefaultModelTransform(
   const modelBoardNormalDirection = cad.model_board_normal_direction
 
   if (
+    modelBoardNormalDirection === "x+" ||
     modelBoardNormalDirection === "x-" ||
     modelBoardNormalDirection === "y+" ||
     modelBoardNormalDirection === "y-"
