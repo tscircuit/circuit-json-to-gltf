@@ -9,6 +9,7 @@ import {
 } from "./geometry-loops"
 import type { BoardCutout } from "./pcb-board-cutouts"
 import { getCutoutRotationRadians, isFiniteNumber } from "./pcb-board-cutouts"
+import { createPathCutoutLoops } from "./path-cutout/create-path-cutout-loops"
 
 export const createCutoutLoops = ({
   boardCenter,
@@ -92,6 +93,16 @@ export const createCutoutLoops = ({
         if (polygonPoints.length >= 3) {
           loops.push(polygonPoints)
         }
+        break
+      }
+      case "path": {
+        loops.push(
+          ...createPathCutoutLoops({
+            cutout,
+            boardCenter,
+            segments,
+          }),
+        )
         break
       }
       default:

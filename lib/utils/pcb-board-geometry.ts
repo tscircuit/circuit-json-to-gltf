@@ -433,7 +433,9 @@ export const createBoardMesh = (
 
   if (
     hasBoundaryCrossingLoops(outerLoop, holeLoops) ||
-    (options.mergeOverlappingHoles && hasOverlappingHoleLoops(holeLoops))
+    ((options.mergeOverlappingHoles ||
+      cutouts.some((cutout) => cutout?.shape === "path")) &&
+      hasOverlappingHoleLoops(holeLoops))
   ) {
     return cutBoardMeshOutsideBoardBoundary({
       board,

@@ -4,6 +4,7 @@ import { extrudeLinear } from "@jscad/modeling/src/operations/extrusions"
 import { rotateZ, translate } from "@jscad/modeling/src/operations/transforms"
 import { cylinder, polygon, rectangle } from "@jscad/modeling/src/primitives"
 import type { PcbBoard, PcbCutout, Point } from "circuit-json"
+import { createPathCutoutGeoms } from "./path-cutout/create-path-cutout-geoms"
 
 // Default drill quality segment counts ("fast")
 export const DEFAULT_QUALITY_MODE_SEGMENTS = 24
@@ -193,6 +194,17 @@ export const createCutoutGeoms = (
         let geom = extrudeLinear({ height: thickness + 1 }, polygon2d)
         geom = translate([0, 0, -(thickness + 1) / 2], geom)
         geoms.push(geom)
+        break
+      }
+      case "path": {
+        geoms.push(
+          ...createPathCutoutGeoms({
+            cutout,
+            boardCenter,
+            thickness,
+            segments,
+          }),
+        )
         break
       }
       default:
