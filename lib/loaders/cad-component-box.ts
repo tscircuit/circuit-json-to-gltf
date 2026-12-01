@@ -6,6 +6,7 @@ import {
   getMeshWithBoardNormalTransform,
 } from "../utils/cad-mesh-placement"
 import { COORDINATE_TRANSFORMS } from "../utils/coordinate-transform"
+import { getCadComponentSceneRotation } from "../utils/get-cad-component-scene-rotation"
 import { getDefaultModelTransform } from "../utils/get-default-model-transform"
 import {
   getBoundingBoxSize,
@@ -34,18 +35,6 @@ export type CadComponentBoxOptions = Pick<
   pcbComponent?: PcbComponent
   componentName?: string
   defaultCadRotation?: Point3
-}
-
-function convertRotationFromCadRotation(rot: {
-  x: number
-  y: number
-  z: number
-}): { x: number; y: number; z: number } {
-  return {
-    x: (rot.x * Math.PI) / 180,
-    y: (rot.y * Math.PI) / 180,
-    z: (rot.z * Math.PI) / 180,
-  }
 }
 
 function convertCadSizeToSceneSize(size: { x: number; y: number; z: number }): {
@@ -192,33 +181,14 @@ export async function loadCadComponentBox(
   // Matches flex-utils' getCadFoldContext.defaultRotation in Circuit JSON
   // (+Z up, intrinsic XYZ degrees). Resolving this flat layer convention
   // does not require constructing an unsupported board fold.
-  const cadRotation = cad.rotation ?? defaultCadRotation
-  // Add rotation if specified
-  if (cadRotation) {
-    // For GLB/GLTF models, we need to remap rotation axes because the coordinate
-    // system has Y and Z swapped. Circuit JSON uses Z-up, but the transformed
-    // model uses Y-up.
-    box.rotation = convertRotationFromCadRotation({
-      x: cadRotation.x,
-      y: cadRotation.z, // Circuit Z rotation becomes model Y rotation
-      z: cadRotation.y, // Circuit Y rotation becomes model Z rotation
-    })
-  } else if (isBottomLayer) {
-    // If no rotation specified but component is on bottom, flip it
-    if (model_glb_url || model_gltf_url || hasFootprinterModel) {
-      box.rotation = convertRotationFromCadRotation({
-        x: 0,
-        y: 0,
-        z: 180, // Flip via Z rotation for GLB models (matches circuit JSON convention)
-      })
-    } else {
-      box.rotation = convertRotationFromCadRotation({
-        x: 180,
-        y: 0,
-        z: 0,
-      })
-    }
-  }
+  box.rotation = getCadComponentSceneRotation({
+    cadRotation: cad.rotation ?? defaultCadRotation,
+    pcbRotation: pcbComponent?.rotation,
+    isBottomLayer,
+    usesGlbBottomFlip: Boolean(
+      model_glb_url || model_gltf_url || hasFootprinterModel,
+    ),
+  })
 
   // Try to load the mesh with default coordinate transform if none specified
   // Note: GLB loader handles its own default Y/Z swap, so we pass through coordinateTransform
