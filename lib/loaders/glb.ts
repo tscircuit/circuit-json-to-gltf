@@ -11,7 +11,7 @@ import { boundsOfTriangles } from "../utils/bounding-box"
 import { transformTriangles } from "../utils/coordinate-transform"
 import {
   applyNodeTransformToTriangle,
-  buildMeshTransforms,
+  buildMeshInstances,
   composeNodeTransforms,
 } from "../utils/gltf-node-transforms"
 import { fetchWithTimeout } from "./fetch-with-timeout"
@@ -189,15 +189,14 @@ function extractTrianglesFromGLTF(
     return triangles
   }
 
-  // Build mesh transforms from node hierarchy
-  const meshTransforms = buildMeshTransforms(gltf)
+  // Collect every mesh instance reachable from the active scene
+  const meshInstances = buildMeshInstances(gltf)
 
-  // Process each mesh
-  for (let meshIndex = 0; meshIndex < gltf.meshes.length; meshIndex++) {
+  // Process each mesh instance
+  for (const { meshIndex, transforms } of meshInstances) {
     const mesh = gltf.meshes[meshIndex]
-    const worldMatrix = composeNodeTransforms(
-      meshTransforms.get(meshIndex) ?? [],
-    )
+    if (!mesh) continue
+    const worldMatrix = composeNodeTransforms(transforms)
     for (const primitive of mesh.primitives) {
       // Only support TRIANGLES mode
       const mode = primitive.mode ?? 4 // Default to TRIANGLES (4)
