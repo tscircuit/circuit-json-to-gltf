@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test"
 import type { CircuitJson } from "circuit-json"
-import { convertCircuitJsonToGltf, renderBoardTextures } from "../../lib"
+import {
+  convertCircuitJsonToGltf,
+  renderBoardLayer,
+  renderBoardTextures,
+} from "../../lib"
 
 const board: CircuitJson = [
   {
@@ -31,7 +35,8 @@ const fabricationNotes: CircuitJson = ["top", "bottom"].flatMap((layer) => [
     type: "pcb_fabrication_note_text",
     pcb_fabrication_note_text_id: `text_${layer}`,
     layer,
-    text: "FAB",
+    text: layer.toUpperCase(),
+    color: layer === "top" ? "#ff00ff" : "#00ffff",
     font: "tscircuit2024",
     font_size: 2,
     anchor_position: { x: 0, y: 0 },
@@ -46,6 +51,7 @@ const fabricationNotes: CircuitJson = ["top", "bottom"].flatMap((layer) => [
       { x: 5, y: 3 },
     ],
     stroke_width: 0.5,
+    color: layer === "top" ? "#ff00ff" : "#00ffff",
   },
   {
     type: "pcb_fabrication_note_rect",
@@ -55,6 +61,7 @@ const fabricationNotes: CircuitJson = ["top", "bottom"].flatMap((layer) => [
     width: 12,
     height: 12,
     stroke_width: 0.5,
+    color: layer === "top" ? "#ff00ff" : "#00ffff",
   },
   {
     type: "pcb_fabrication_note_dimension",
@@ -64,6 +71,7 @@ const fabricationNotes: CircuitJson = ["top", "bottom"].flatMap((layer) => [
     to: { x: 5, y: 6 },
     font_size: 1,
     arrow_size: 0.5,
+    color: layer === "top" ? "#ff00ff" : "#00ffff",
   },
 ]) as CircuitJson
 
@@ -98,4 +106,62 @@ test("GLB export is unchanged by fabrication notes", async () => {
   expect(new Uint8Array(actual as ArrayBuffer)).toEqual(
     new Uint8Array(expected as ArrayBuffer),
   )
+})
+
+// Proposed explicit opt-in from #199. Keep the option in a variable so the
+// reproduction compiles before the public API supports it.
+const engineeringOverlayOptions = { showFabricationNotes: true }
+
+for (const note of fabricationNotes) {
+  if (!("layer" in note)) continue
+  const layer = note.layer as "top" | "bottom"
+  const oppositeLayer = layer === "top" ? "bottom" : "top"
+
+  test.failing(`${note.type} on ${layer} can be enabled without appearing on ${oppositeLayer}`, async () => {
+    const options = { resolution: 128, ...engineeringOverlayOptions }
+    const circuit = [...board, ...silkscreen, note]
+    const expected = await renderBoardTextures(
+      [...board, ...silkscreen],
+      options,
+    )
+    const actual = await renderBoardTextures(circuit, options)
+
+    expect(actual[layer]).not.toBe(expected[layer])
+    expect(actual[oppositeLayer]).toBe(expected[oppositeLayer])
+    expect(await renderBoardLayer(circuit, { ...options, layer })).toBe(
+      actual[layer],
+    )
+  })
+}
+
+test.failing("GLB export forwards the explicit fabrication overlay opt-in", async () => {
+  const circuit = [...board, ...silkscreen, ...fabricationNotes]
+  const options = { format: "glb" as const, boardTextureResolution: 128 }
+  const physical = await convertCircuitJsonToGltf(circuit, options)
+  const engineering = await convertCircuitJsonToGltf(circuit, {
+    ...options,
+    ...engineeringOverlayOptions,
+  })
+
+  expect(new Uint8Array(engineering as ArrayBuffer)).not.toEqual(
+    new Uint8Array(physical as ArrayBuffer),
+  )
+})
+
+test("fabrication overlay texture snapshots for both board faces", async () => {
+  const circuit = [...board, ...silkscreen, ...fabricationNotes]
+  for (const mode of ["physical", "engineering"] as const) {
+    const textures = await renderBoardTextures(circuit, {
+      resolution: 384,
+      ...(mode === "engineering" ? engineeringOverlayOptions : {}),
+    })
+    for (const layer of ["top", "bottom"] as const) {
+      const png = Buffer.from(textures[layer].split(",")[1]!, "base64")
+      await expect(png).toMatchPngSnapshot(
+        import.meta.path,
+        `fabrication-notes-${mode}-${layer}`,
+        { maxDiffFraction: 0 },
+      )
+    }
+  }
 })
