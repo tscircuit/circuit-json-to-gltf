@@ -46,6 +46,8 @@ export interface ConversionOptions {
   format?: "gltf" | "glb"
   boardTextureResolution?: number
   showPcbNotes?: boolean
+  /** Include side-specific fabrication overlays for engineering views. Defaults to false. */
+  showFabricationNotes?: boolean
   /** Include full Circuit JSON error messages for screen overlay renderers. Defaults to false. */
   showErrors?: boolean
   boardDrillQuality?: "high" | "fast"
@@ -243,6 +245,8 @@ export interface CircuitTo3DOptions {
   renderBoardTextures?: boolean
   textureResolution?: number
   showPcbNotes?: boolean
+  /** Include side-specific fabrication overlays for engineering views. Defaults to false. */
+  showFabricationNotes?: boolean
   /** Include full Circuit JSON error messages for screen overlay renderers. Defaults to false. */
   showErrors?: boolean
   coordinateTransform?: CoordinateTransformConfig
@@ -265,4 +269,6 @@ export interface BoardRenderOptions {
   padColor?: string
   drillColor?: string
   showPcbNotes?: boolean
+  /** Include side-specific fabrication overlays for engineering views. Defaults to false. */
+  showFabricationNotes?: boolean
 }

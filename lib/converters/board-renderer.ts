@@ -22,6 +22,7 @@ export async function renderBoardLayer(
     copperColor = "#ffe066",
     drillColor = "rgba(0,0,0,0.5)",
     showPcbNotes = false,
+    showFabricationNotes = false,
   } = options
   const backgroundColor =
     backgroundOverride ??
@@ -34,14 +35,24 @@ export async function renderBoardLayer(
     palette.solderMaskWithCopperColor ??
     DEFAULT_GREEN_SOLDER_MASK.solderMaskWithCopperColor
 
-  const svg = convertCircuitJsonToPcbSvg(circuitJson, {
+  // The SVG renderer treats fabrication notes as overlays without filtering
+  // their layer. Engineering views must only include the requested face.
+  const boardTextureCircuitJson = showFabricationNotes
+    ? circuitJson.filter(
+        (element) =>
+          !element.type.startsWith("pcb_fabrication_note_") ||
+          ("layer" in element && element.layer === layer),
+      )
+    : circuitJson
+
+  const svg = convertCircuitJsonToPcbSvg(boardTextureCircuitJson, {
     layer,
     matchBoardAspectRatio: true,
     backgroundColor,
     drawPaddingOutsideBoard: false,
     showSolderMask: true,
     showPcbNotes,
-    showFabricationNotes: false,
+    showFabricationNotes,
     colorOverrides: {
       soldermask: {
         top: backgroundColor,
@@ -154,6 +165,7 @@ export async function renderBoardTextures(
     solderMaskWithCopperColor,
     drillColor,
     showPcbNotes = false,
+    showFabricationNotes = false,
   }: Omit<BoardRenderOptions, "layer">,
 ): Promise<{
   top: string
@@ -186,6 +198,7 @@ export async function renderBoardTextures(
     solderMaskWithCopperColor: resolvedSolderMaskWithCopperColor,
     drillColor,
     showPcbNotes,
+    showFabricationNotes,
   })
   const bottom = await renderBoardLayer(circuitJson, {
     layer: "bottom",
@@ -196,6 +209,7 @@ export async function renderBoardTextures(
     solderMaskWithCopperColor: resolvedSolderMaskWithCopperColor,
     drillColor,
     showPcbNotes,
+    showFabricationNotes,
   })
 
   return { top, bottom }
