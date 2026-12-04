@@ -117,42 +117,36 @@ for (const note of fabricationNotes) {
   const layer = note.layer as "top" | "bottom"
   const oppositeLayer = layer === "top" ? "bottom" : "top"
 
-  test.failing(
-    `${note.type} on ${layer} can be enabled without appearing on ${oppositeLayer}`,
-    async () => {
-      const options = { resolution: 128, ...engineeringOverlayOptions }
-      const circuit = [...board, ...silkscreen, note]
-      const expected = await renderBoardTextures(
-        [...board, ...silkscreen],
-        options,
-      )
-      const actual = await renderBoardTextures(circuit, options)
+  test.failing(`${note.type} on ${layer} can be enabled without appearing on ${oppositeLayer}`, async () => {
+    const options = { resolution: 128, ...engineeringOverlayOptions }
+    const circuit = [...board, ...silkscreen, note]
+    const expected = await renderBoardTextures(
+      [...board, ...silkscreen],
+      options,
+    )
+    const actual = await renderBoardTextures(circuit, options)
 
-      expect(actual[layer]).not.toBe(expected[layer])
-      expect(actual[oppositeLayer]).toBe(expected[oppositeLayer])
-      expect(await renderBoardLayer(circuit, { ...options, layer })).toBe(
-        actual[layer],
-      )
-    },
-  )
+    expect(actual[layer]).not.toBe(expected[layer])
+    expect(actual[oppositeLayer]).toBe(expected[oppositeLayer])
+    expect(await renderBoardLayer(circuit, { ...options, layer })).toBe(
+      actual[layer],
+    )
+  })
 }
 
-test.failing(
-  "GLB export forwards the explicit fabrication overlay opt-in",
-  async () => {
-    const circuit = [...board, ...silkscreen, ...fabricationNotes]
-    const options = { format: "glb" as const, boardTextureResolution: 128 }
-    const physical = await convertCircuitJsonToGltf(circuit, options)
-    const engineering = await convertCircuitJsonToGltf(circuit, {
-      ...options,
-      ...engineeringOverlayOptions,
-    })
+test.failing("GLB export forwards the explicit fabrication overlay opt-in", async () => {
+  const circuit = [...board, ...silkscreen, ...fabricationNotes]
+  const options = { format: "glb" as const, boardTextureResolution: 128 }
+  const physical = await convertCircuitJsonToGltf(circuit, options)
+  const engineering = await convertCircuitJsonToGltf(circuit, {
+    ...options,
+    ...engineeringOverlayOptions,
+  })
 
-    expect(new Uint8Array(engineering as ArrayBuffer)).not.toEqual(
-      new Uint8Array(physical as ArrayBuffer),
-    )
-  },
-)
+  expect(new Uint8Array(engineering as ArrayBuffer)).not.toEqual(
+    new Uint8Array(physical as ArrayBuffer),
+  )
+})
 
 test("fabrication overlay texture snapshots for both board faces", async () => {
   const circuit = [...board, ...silkscreen, ...fabricationNotes]
