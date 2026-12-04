@@ -5,6 +5,7 @@ import {
   renderBoardLayer,
   renderBoardTextures,
 } from "../../lib"
+import { embeddedPngs } from "../fixtures/glb-images"
 
 const board: CircuitJson = [
   {
@@ -92,6 +93,18 @@ test("board textures omit fabrication notes on both sides and retain silkscreen"
   }
 })
 
+test("showPcbNotes does not enable fabrication overlays", async () => {
+  const options = { resolution: 128, showPcbNotes: true }
+  const expected = await renderBoardTextures([...board, ...silkscreen], options)
+  for (const showFabricationNotes of [undefined, false]) {
+    const actual = await renderBoardTextures(
+      [...board, ...silkscreen, ...fabricationNotes],
+      { ...options, showFabricationNotes },
+    )
+    expect(actual).toEqual(expected)
+  }
+})
+
 test("GLB export is unchanged by fabrication notes", async () => {
   const options = { format: "glb" as const, boardTextureResolution: 128 }
   const expected = await convertCircuitJsonToGltf(
@@ -108,8 +121,6 @@ test("GLB export is unchanged by fabrication notes", async () => {
   )
 })
 
-// Proposed explicit opt-in from #199. Keep the option in a variable so the
-// reproduction compiles before the public API supports it.
 const engineeringOverlayOptions = { showFabricationNotes: true }
 
 for (const note of fabricationNotes) {
@@ -117,7 +128,7 @@ for (const note of fabricationNotes) {
   const layer = note.layer as "top" | "bottom"
   const oppositeLayer = layer === "top" ? "bottom" : "top"
 
-  test.failing(`${note.type} on ${layer} can be enabled without appearing on ${oppositeLayer}`, async () => {
+  test(`${note.type} on ${layer} can be enabled without appearing on ${oppositeLayer}`, async () => {
     const options = { resolution: 128, ...engineeringOverlayOptions }
     const circuit = [...board, ...silkscreen, note]
     const expected = await renderBoardTextures(
@@ -134,7 +145,7 @@ for (const note of fabricationNotes) {
   })
 }
 
-test.failing("GLB export forwards the explicit fabrication overlay opt-in", async () => {
+test("GLB export forwards the explicit fabrication overlay opt-in", async () => {
   const circuit = [...board, ...silkscreen, ...fabricationNotes]
   const options = { format: "glb" as const, boardTextureResolution: 128 }
   const physical = await convertCircuitJsonToGltf(circuit, options)
@@ -151,12 +162,20 @@ test.failing("GLB export forwards the explicit fabrication overlay opt-in", asyn
 test("fabrication overlay texture snapshots for both board faces", async () => {
   const circuit = [...board, ...silkscreen, ...fabricationNotes]
   for (const mode of ["physical", "engineering"] as const) {
-    const textures = await renderBoardTextures(circuit, {
-      resolution: 384,
+    const glb = await convertCircuitJsonToGltf(circuit, {
+      format: "glb",
+      boardTextureResolution: 384,
       ...(mode === "engineering" ? engineeringOverlayOptions : {}),
     })
-    for (const layer of ["top", "bottom"] as const) {
-      const png = Buffer.from(textures[layer].split(",")[1]!, "base64")
+    // Inspect the embedded textures before any viewer or material transforms.
+    const [top, bottom, ...extraImages] = embeddedPngs(glb as ArrayBuffer)
+    expect(top).toBeDefined()
+    expect(bottom).toBeDefined()
+    expect(extraImages).toHaveLength(0)
+    for (const [layer, png] of [
+      ["top", top!],
+      ["bottom", bottom!],
+    ] as const) {
       await expect(png).toMatchPngSnapshot(
         import.meta.path,
         `fabrication-notes-${mode}-${layer}`,

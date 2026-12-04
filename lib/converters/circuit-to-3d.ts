@@ -86,6 +86,7 @@ export async function convertCircuitJsonTo3D(
     renderBoardTextures: shouldRenderTextures = true,
     textureResolution = 1024,
     showPcbNotes = false,
+    showFabricationNotes = false,
     coordinateTransform,
     showBoundingBoxes = false,
     projectBaseUrl,
@@ -217,6 +218,7 @@ export async function convertCircuitJsonTo3D(
         const textures = await renderBoardTextures(circuitJson, {
           resolution: textureResolution,
           showPcbNotes,
+          showFabricationNotes,
           ...boardTextureColors,
         })
         panelBox.texture = {
@@ -336,6 +338,7 @@ export async function convertCircuitJsonTo3D(
           const textures = await renderBoardTextures(boardCircuitJson, {
             resolution: textureResolution,
             showPcbNotes,
+            showFabricationNotes,
             ...boardTextureColors,
           })
           boardBox.texture = {
@@ -425,6 +428,7 @@ export async function convertCircuitJsonTo3D(
         const textures = await renderBoardTextures(fauxBoardCircuitJson, {
           resolution: textureResolution,
           showPcbNotes,
+          showFabricationNotes,
           ...boardTextureColors,
         })
 

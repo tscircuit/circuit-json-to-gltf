@@ -24,12 +24,10 @@ async function exportTextures(
   input: CircuitJson,
   showFabricationNotes?: boolean,
 ) {
-  // Spread the proposed option so the reproduction compiles before API support.
-  const overlayOptions = { showFabricationNotes }
   const glb = await convertCircuitJsonToGltf(input, {
     format: "glb",
     boardTextureResolution: 1024,
-    ...overlayOptions,
+    showFabricationNotes,
   })
   expect(glb).toBeInstanceOf(ArrayBuffer)
   const images = embeddedPngs(glb as ArrayBuffer)
@@ -56,7 +54,7 @@ test("real NEMA17 physical GLB textures exclude fabrication notes on both faces"
   }
 }, 20_000)
 
-test.failing("real NEMA17 engineering GLB shows top fabrication notes without leaking onto bottom", async () => {
+test("real NEMA17 engineering GLB shows top fabrication notes without leaking onto bottom", async () => {
   const baseline = await exportTextures(withoutNotes, true)
   const actual = await exportTextures(circuit, true)
   expect(actual.top).not.toEqual(baseline.top)

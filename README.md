@@ -140,6 +140,7 @@ and swept collision checking are not supported.
 - `format`: "gltf" (JSON) or "glb" (binary) - default: "gltf"
 - `boardTextureResolution`: Resolution for board texture rendering - default: 1024
 - `showPcbNotes`: Include `pcb_note*` elements in board texture rendering (default: `false`)
+- `showFabricationNotes`: Include `pcb_fabrication_note_*` overlays on their declared board side for engineering views (default: `false`). Physical board textures omit these annotations; `showPcbNotes` does not enable them.
 - `boardDrillQuality`: Drill geometry detail level, "high" or "fast" - default: "fast"
 - `drawFauxBoard`: Draw a fallback board if no `pcb_board` or `pcb_panel` is present - default: false
 - `includeModels`: Whether to load external 3D models - default: true
