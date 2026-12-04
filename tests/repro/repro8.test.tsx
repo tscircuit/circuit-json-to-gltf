@@ -29,7 +29,9 @@ test("repro8-scale: board with ~880 plated holes", async () => {
     }
   }
   circuit.add(
-    <board width="150mm" height="140mm">
+    // The stress case needs PCB geometry; schematic layout for 110 chips can
+    // consume the entire timeout before the exporter is called.
+    <board width="150mm" height="140mm" schematicDisabled>
       {chips}
     </board>,
   )
@@ -38,6 +40,7 @@ test("repro8-scale: board with ~880 plated holes", async () => {
   const platedHoleCount = circuitJson.filter(
     (item) => item.type === "pcb_plated_hole",
   ).length
+  expect(platedHoleCount).toBe(880)
   console.log(`Circuit has ${platedHoleCount} plated holes`)
   // Convert circuit to GLTF (GLB format for rendering)
   const startTime = Date.now()
@@ -52,7 +55,7 @@ test("repro8-scale: board with ~880 plated holes", async () => {
   expect(glb).toBeInstanceOf(ArrayBuffer)
   expect((glb as ArrayBuffer).byteLength).toBeGreaterThan(0)
   // Render the GLB to PNG with camera position derived from circuit dimensions
-  expect(renderGlbToPng(glb as ArrayBuffer, circuitJson)).toMatchPngSnapshot(
-    import.meta.path,
-  )
+  await expect(
+    renderGlbToPng(glb as ArrayBuffer, circuitJson),
+  ).toMatchPngSnapshot(import.meta.path)
 }, 100000)
