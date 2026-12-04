@@ -1041,35 +1041,54 @@ export class GLTFBuilder {
   }
 
   private parseColorString(color: string): [number, number, number, number] {
-    // Simple color parsing - could be expanded
-    if (color.startsWith("#")) {
-      const hex = color.slice(1)
-      const r = parseInt(hex.slice(0, 2), 16) / 255
-      const g = parseInt(hex.slice(2, 4), 16) / 255
-      const b = parseInt(hex.slice(4, 6), 16) / 255
-      const a = hex.length > 6 ? parseInt(hex.slice(6, 8), 16) / 255 : 1
-      return [r, g, b, a]
-    } else if (color.startsWith("rgba(")) {
-      const match = color.match(/rgba\(([^)]+)\)/)
-      if (match) {
-        const parts = match[1]!.split(",").map((s) => s.trim())
-        return [
-          parseFloat(parts[0]!) / 255,
-          parseFloat(parts[1]!) / 255,
-          parseFloat(parts[2]!) / 255,
-          parseFloat(parts[3]!),
-        ]
+    const normalized = color.trim().toLowerCase()
+    if (normalized.startsWith("#")) {
+      const rawHex = normalized.slice(1)
+      const hex =
+        rawHex.length === 3 || rawHex.length === 4
+          ? [...rawHex].map((digit) => digit + digit).join("")
+          : rawHex
+      if (/^[0-9a-f]+$/.test(hex) && (hex.length === 6 || hex.length === 8)) {
+        const r = parseInt(hex.slice(0, 2), 16) / 255
+        const g = parseInt(hex.slice(2, 4), 16) / 255
+        const b = parseInt(hex.slice(4, 6), 16) / 255
+        const a = hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1
+        if (
+          Number.isFinite(r) &&
+          Number.isFinite(g) &&
+          Number.isFinite(b) &&
+          Number.isFinite(a)
+        ) {
+          return [r, g, b, a]
+        }
       }
-    } else if (color.startsWith("rgb(")) {
-      const match = color.match(/rgb\(([^)]+)\)/)
+    } else if (normalized.startsWith("rgba(")) {
+      const match = normalized.match(/^rgba\(([^)]+)\)$/)
       if (match) {
         const parts = match[1]!.split(",").map((s) => s.trim())
-        return [
-          parseFloat(parts[0]!) / 255,
-          parseFloat(parts[1]!) / 255,
-          parseFloat(parts[2]!) / 255,
-          1,
-        ]
+        const r = parseFloat(parts[0]!) / 255
+        const g = parseFloat(parts[1]!) / 255
+        const b = parseFloat(parts[2]!) / 255
+        const a = parseFloat(parts[3]!)
+        if (
+          Number.isFinite(r) &&
+          Number.isFinite(g) &&
+          Number.isFinite(b) &&
+          Number.isFinite(a)
+        ) {
+          return [r, g, b, a]
+        }
+      }
+    } else if (normalized.startsWith("rgb(")) {
+      const match = normalized.match(/^rgb\(([^)]+)\)$/)
+      if (match) {
+        const parts = match[1]!.split(",").map((s) => s.trim())
+        const r = parseFloat(parts[0]!) / 255
+        const g = parseFloat(parts[1]!) / 255
+        const b = parseFloat(parts[2]!) / 255
+        if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
+          return [r, g, b, 1]
+        }
       }
     }
 
@@ -1084,7 +1103,7 @@ export class GLTFBuilder {
       grey: [0.5, 0.5, 0.5, 1],
     }
 
-    return namedColors[color.toLowerCase()] || [0.5, 0.5, 0.5, 1]
+    return namedColors[normalized] || [0.5, 0.5, 0.5, 1]
   }
 
   private async addTextureFromDataUrl(dataUrl: string): Promise<number> {
