@@ -9,20 +9,24 @@ import {
   roundedRectangle,
 } from "@jscad/modeling/src/primitives"
 import type {
-  PcbPlatedHole,
   PcbBoard,
   PcbHole,
   PcbPanel,
+  PcbPlatedHole,
   Point,
 } from "circuit-json"
 import type { BoundingBox, STLMesh, Triangle } from "../types"
 import { cutBoardMeshOutsideBoardBoundary } from "./cut-board-mesh-outside-board-boundary"
 import {
+  createEllipseLoop,
+  normalizeLoop,
+  signedArea,
+  type Vec2Point,
+} from "./geometry-loops"
+import {
   hasBoundaryCrossingLoops,
   hasOverlappingHoleLoops,
 } from "./has-boundary-crossing-loops"
-import { normalizeLoop, signedArea, type Vec2Point } from "./geometry-loops"
-import { createEllipseLoop } from "./geometry-loops"
 import type { BoardCutout } from "./pcb-board-cutouts"
 import {
   arePointsClockwise,
@@ -107,7 +111,7 @@ const createPillHoleWithSegments = (
   width: number,
   height: number,
   thickness: number,
-  rotationRad: number = 0,
+  rotationRad = 0,
   segments: number = DEFAULT_QUALITY_MODE_SEGMENTS,
 ): Geom3 => {
   const minDimension = Math.min(width, height)
@@ -135,10 +139,14 @@ const createRectHole = (
   width: number,
   height: number,
   thickness: number,
+  rotationRad = 0,
 ): Geom3 => {
   const hole2d = rectangle({ size: [width, height] })
   let hole3d = extrudeLinear({ height: thickness + 1 }, hole2d)
   hole3d = translate([0, 0, -(thickness + 1) / 2], hole3d)
+  if (rotationRad !== 0) {
+    hole3d = rotateZ(rotationRad, hole3d)
+  }
   return translate([x, y, 0], hole3d)
 }
 
@@ -149,7 +157,7 @@ const createEllipseHole = (
   height: number,
   thickness: number,
   segments: number,
-  rotationRad: number = 0,
+  rotationRad = 0,
 ): Geom3 => {
   const points = createEllipseLoop({
     center: { x: 0, y: 0 },
@@ -183,13 +191,36 @@ export const createHoleGeoms = (
     const relY = -(hole.y - boardCenter.y)
     const holeShape = holeRecord.hole_shape as string | undefined
 
+    if (holeShape === "square") {
+      const side =
+        getNumberProperty(holeRecord, "hole_diameter") ??
+        getNumberProperty(holeRecord, "diameter")
+      if (!side) continue
+
+      const rotation = getNumberProperty(holeRecord, "ccw_rotation") ?? 0
+      const rotationRad = -(rotation * Math.PI) / 180
+      holeGeoms.push(
+        createRectHole(relX, relY, side, side, thickness, rotationRad),
+      )
+      continue
+    }
+
     if (holeShape === "rect") {
       const holeWidth = getNumberProperty(holeRecord, "hole_width")
       const holeHeight = getNumberProperty(holeRecord, "hole_height")
       if (!holeWidth || !holeHeight) continue
 
+      const rotation = getNumberProperty(holeRecord, "ccw_rotation") ?? 0
+      const rotationRad = -(rotation * Math.PI) / 180
       holeGeoms.push(
-        createRectHole(relX, relY, holeWidth, holeHeight, thickness),
+        createRectHole(
+          relX,
+          relY,
+          holeWidth,
+          holeHeight,
+          thickness,
+          rotationRad,
+        ),
       )
       continue
     }
