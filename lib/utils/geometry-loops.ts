@@ -135,15 +135,19 @@ export const createRoundedRectLoop = ({
   width,
   height,
   segments,
+  cornerRadius,
 }: {
   width: number
   height: number
   segments: number
+  cornerRadius?: number
 }): Vec2Point[] => {
   const minDimension = Math.min(width, height)
   const maxAllowedRadius = Math.max(0, minDimension / 2 - RADIUS_EPSILON)
+  const requestedRadius =
+    cornerRadius !== undefined ? Math.max(0, cornerRadius) : height / 2
   const radius =
-    maxAllowedRadius <= 0 ? 0 : Math.min(height / 2, maxAllowedRadius)
+    maxAllowedRadius <= 0 ? 0 : Math.min(requestedRadius, maxAllowedRadius)
 
   if (radius <= POINT_EPSILON) {
     return [
@@ -186,7 +190,6 @@ export const createRoundedRectLoop = ({
   for (let c = 0; c < corners.length; c++) {
     const corner = corners[c]!
     for (let i = 0; i < cornerSteps; i++) {
-      if (c > 0 && i === 0) continue
       const t = i / (cornerSteps - 1)
       const angle = corner.start + (corner.end - corner.start) * t
       points.push({
