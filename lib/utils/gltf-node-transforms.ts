@@ -99,48 +99,112 @@ export function applyNodeTransformToTriangle(
   return transformed
 }
 
+export interface MeshInstance {
+  meshIndex: number
+  transforms: NodeTransform[]
+}
+
 /**
- * Collect ancestor-first glTF node-local transforms (Y-up, source units).
- * This retains the loader's existing single-transform-per-mesh behavior.
+ * Collect every mesh instance in the active glTF scene along with its
+ * ancestor-first node transforms (Y-up, source units). When multiple nodes
+ * reference the same mesh, each node visit produces its own instance.
+ *
+ * Falls back to root nodes when `scenes` is omitted, or to identity-transformed
+ * entries for every mesh when neither `scenes` nor `nodes` is present.
  */
-export function buildMeshTransforms(gltf: any): Map<number, NodeTransform[]> {
-  const meshTransforms = new Map<number, NodeTransform[]>()
+export function buildMeshInstances(gltf: any): MeshInstance[] {
+  const instances: MeshInstance[] = []
+  const meshCount = Array.isArray(gltf.meshes) ? gltf.meshes.length : 0
+  if (meshCount === 0) return instances
 
-  if (!gltf.nodes) return meshTransforms
+  const nodes = Array.isArray(gltf.nodes) ? gltf.nodes : undefined
+  if (!nodes || nodes.length === 0) {
+    for (let meshIndex = 0; meshIndex < meshCount; meshIndex++) {
+      instances.push({ meshIndex, transforms: [] })
+    }
+    return instances
+  }
 
-  // Process all nodes and collect transforms for meshes
-  function processNode(nodeIndex: number, parentTransforms: NodeTransform[]) {
-    const node = gltf.nodes[nodeIndex]
+  function processNode(
+    nodeIndex: number,
+    parentTransforms: NodeTransform[],
+    ancestors: Set<number>,
+  ) {
+    if (ancestors.has(nodeIndex)) return
+    const node = nodes![nodeIndex]
     if (!node) return
 
-    const currentTransforms = [...parentTransforms]
-    if (node.translation || node.rotation || node.scale || node.matrix) {
-      currentTransforms.push({
-        translation: node.translation,
-        rotation: node.rotation,
-        scale: node.scale,
-        matrix: node.matrix,
+    const currentTransforms =
+      node.translation || node.rotation || node.scale || node.matrix
+        ? [
+            ...parentTransforms,
+            {
+              translation: node.translation,
+              rotation: node.rotation,
+              scale: node.scale,
+              matrix: node.matrix,
+            },
+          ]
+        : parentTransforms
+
+    if (
+      typeof node.mesh === "number" &&
+      node.mesh >= 0 &&
+      node.mesh < meshCount
+    ) {
+      instances.push({
+        meshIndex: node.mesh,
+        transforms: currentTransforms,
       })
     }
 
-    if (node.mesh !== undefined) {
-      meshTransforms.set(node.mesh, currentTransforms)
-    }
-
-    if (node.children) {
+    if (Array.isArray(node.children) && node.children.length > 0) {
+      const nextAncestors = new Set(ancestors)
+      nextAncestors.add(nodeIndex)
       for (const childIndex of node.children) {
-        processNode(childIndex, currentTransforms)
+        processNode(childIndex, currentTransforms, nextAncestors)
       }
     }
   }
 
-  // Start from scene root nodes
-  const scene = gltf.scenes?.[gltf.scene ?? 0]
-  if (scene?.nodes) {
-    for (const rootNodeIndex of scene.nodes) {
-      processNode(rootNodeIndex, [])
+  const scenes = Array.isArray(gltf.scenes) ? gltf.scenes : undefined
+  if (scenes && scenes.length > 0) {
+    const scene = scenes[gltf.scene ?? 0]
+    if (Array.isArray(scene?.nodes)) {
+      for (const rootNodeIndex of scene.nodes) {
+        processNode(rootNodeIndex, [], new Set())
+      }
+    }
+    return instances
+  }
+
+  // No scenes defined: traverse root nodes (nodes without a parent)
+  const childNodeIndices = new Set<number>()
+  for (const node of nodes) {
+    if (Array.isArray(node?.children)) {
+      for (const childIndex of node.children) {
+        childNodeIndices.add(childIndex)
+      }
+    }
+  }
+  for (let nodeIndex = 0; nodeIndex < nodes.length; nodeIndex++) {
+    if (!childNodeIndices.has(nodeIndex)) {
+      processNode(nodeIndex, [], new Set())
     }
   }
 
+  return instances
+}
+
+/**
+ * Collect ancestor-first glTF node-local transforms (Y-up, source units),
+ * keyed by mesh index (retaining the last transform per mesh for callers that
+ * only expect a single entry per mesh).
+ */
+export function buildMeshTransforms(gltf: any): Map<number, NodeTransform[]> {
+  const meshTransforms = new Map<number, NodeTransform[]>()
+  for (const { meshIndex, transforms } of buildMeshInstances(gltf)) {
+    meshTransforms.set(meshIndex, transforms)
+  }
   return meshTransforms
 }

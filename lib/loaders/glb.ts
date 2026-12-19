@@ -11,7 +11,7 @@ import { boundsOfTriangles } from "../utils/bounding-box"
 import { transformTriangles } from "../utils/coordinate-transform"
 import {
   applyNodeTransformToTriangle,
-  buildMeshTransforms,
+  buildMeshInstances,
   composeNodeTransforms,
 } from "../utils/gltf-node-transforms"
 import { fetchWithTimeout } from "./fetch-with-timeout"
@@ -189,318 +189,335 @@ function extractTrianglesFromGLTF(
     return triangles
   }
 
-  // Build mesh transforms from node hierarchy
-  const meshTransforms = buildMeshTransforms(gltf)
+  // Collect every mesh instance from the active scene hierarchy
+  const meshInstances = buildMeshInstances(gltf)
+  const localTrianglesByMesh = new Map<number, Triangle[]>()
 
-  // Process each mesh
-  for (let meshIndex = 0; meshIndex < gltf.meshes.length; meshIndex++) {
-    const mesh = gltf.meshes[meshIndex]
-    const worldMatrix = composeNodeTransforms(
-      meshTransforms.get(meshIndex) ?? [],
+  for (const { meshIndex, transforms } of meshInstances) {
+    let localTriangles = localTrianglesByMesh.get(meshIndex)
+    if (!localTriangles) {
+      localTriangles = extractLocalTrianglesFromMesh(
+        gltf.meshes[meshIndex],
+        gltf,
+        binaryBuffer,
+      )
+      localTrianglesByMesh.set(meshIndex, localTriangles)
+    }
+
+    const worldMatrix = composeNodeTransforms(transforms)
+    for (const localTriangle of localTriangles) {
+      triangles.push(applyNodeTransformToTriangle(localTriangle, worldMatrix))
+    }
+  }
+
+  return triangles
+}
+
+function extractLocalTrianglesFromMesh(
+  mesh: any,
+  gltf: any,
+  binaryBuffer?: ArrayBuffer,
+): Triangle[] {
+  const triangles: Triangle[] = []
+  if (!mesh?.primitives) {
+    return triangles
+  }
+  for (const primitive of mesh.primitives) {
+    // Only support TRIANGLES mode
+    const mode = primitive.mode ?? 4 // Default to TRIANGLES (4)
+    if (mode !== 4) {
+      continue // Skip non-triangle primitives
+    }
+
+    // Get position accessor
+    const positionAccessorIndex = primitive.attributes.POSITION
+    if (positionAccessorIndex === undefined) {
+      continue
+    }
+
+    const positionAccessor = gltf.accessors[positionAccessorIndex]
+    const positions = getAccessorData(
+      positionAccessor,
+      gltf.bufferViews,
+      binaryBuffer,
     )
-    for (const primitive of mesh.primitives) {
-      // Only support TRIANGLES mode
-      const mode = primitive.mode ?? 4 // Default to TRIANGLES (4)
-      if (mode !== 4) {
-        continue // Skip non-triangle primitives
-      }
 
-      // Get position accessor
-      const positionAccessorIndex = primitive.attributes.POSITION
-      if (positionAccessorIndex === undefined) {
-        continue
-      }
+    // Get normal accessor (optional)
+    let normals: Float32Array | undefined
+    const normalAccessorIndex = primitive.attributes.NORMAL
+    if (normalAccessorIndex !== undefined) {
+      const normalAccessor = gltf.accessors[normalAccessorIndex]
+      normals = getAccessorData(normalAccessor, gltf.bufferViews, binaryBuffer)
+    }
 
-      const positionAccessor = gltf.accessors[positionAccessorIndex]
-      const positions = getAccessorData(
-        positionAccessor,
+    // Get vertex colors (COLOR_0 attribute, if present)
+    let vertexColors: Float32Array | undefined
+    const colorAccessorIndex = primitive.attributes.COLOR_0
+    if (colorAccessorIndex !== undefined) {
+      const colorAccessor = gltf.accessors[colorAccessorIndex]
+      vertexColors = getAccessorData(
+        colorAccessor,
         gltf.bufferViews,
         binaryBuffer,
       )
+    }
 
-      // Get normal accessor (optional)
-      let normals: Float32Array | undefined
-      const normalAccessorIndex = primitive.attributes.NORMAL
-      if (normalAccessorIndex !== undefined) {
-        const normalAccessor = gltf.accessors[normalAccessorIndex]
-        normals = getAccessorData(
-          normalAccessor,
-          gltf.bufferViews,
-          binaryBuffer,
-        )
+    // Get material color (if present and no vertex colors)
+    let materialColor: [number, number, number, number] | undefined
+    if (!vertexColors && primitive.material !== undefined && gltf.materials) {
+      const material = gltf.materials[primitive.material]
+      if (material?.pbrMetallicRoughness?.baseColorFactor) {
+        const factor = material.pbrMetallicRoughness.baseColorFactor
+        // Convert from 0-1 range to 0-255 range for our Color type
+        materialColor = [
+          Math.round(factor[0] * 255),
+          Math.round(factor[1] * 255),
+          Math.round(factor[2] * 255),
+          factor[3],
+        ]
       }
+    }
 
-      // Get vertex colors (COLOR_0 attribute, if present)
-      let vertexColors: Float32Array | undefined
-      const colorAccessorIndex = primitive.attributes.COLOR_0
-      if (colorAccessorIndex !== undefined) {
-        const colorAccessor = gltf.accessors[colorAccessorIndex]
-        vertexColors = getAccessorData(
-          colorAccessor,
-          gltf.bufferViews,
-          binaryBuffer,
-        )
-      }
+    // Get indices (if present)
+    // Note: getAccessorData returns Float32Array with correct values
+    // We use it directly since the values are already correct integers stored as floats
+    let indices: Float32Array | undefined
+    if (primitive.indices !== undefined) {
+      const indexAccessor = gltf.accessors[primitive.indices]
+      indices = getAccessorData(indexAccessor, gltf.bufferViews, binaryBuffer)
+    }
 
-      // Get material color (if present and no vertex colors)
-      let materialColor: [number, number, number, number] | undefined
-      if (!vertexColors && primitive.material !== undefined && gltf.materials) {
-        const material = gltf.materials[primitive.material]
-        if (material?.pbrMetallicRoughness?.baseColorFactor) {
-          const factor = material.pbrMetallicRoughness.baseColorFactor
-          // Convert from 0-1 range to 0-255 range for our Color type
-          materialColor = [
-            Math.round(factor[0] * 255),
-            Math.round(factor[1] * 255),
-            Math.round(factor[2] * 255),
-            factor[3],
-          ]
+    // Build triangles
+    const vertexCount = positions.length / 3
+    if (indices) {
+      for (let i = 0; i < indices.length; i += 3) {
+        const i0 = indices[i]!
+        const i1 = indices[i + 1]!
+        const i2 = indices[i + 2]!
+
+        const v0: Point3 = {
+          x: positions[i0 * 3]!,
+          y: positions[i0 * 3 + 1]!,
+          z: positions[i0 * 3 + 2]!,
         }
-      }
-
-      // Get indices (if present)
-      // Note: getAccessorData returns Float32Array with correct values
-      // We use it directly since the values are already correct integers stored as floats
-      let indices: Float32Array | undefined
-      if (primitive.indices !== undefined) {
-        const indexAccessor = gltf.accessors[primitive.indices]
-        indices = getAccessorData(indexAccessor, gltf.bufferViews, binaryBuffer)
-      }
-
-      // Build triangles
-      const vertexCount = positions.length / 3
-      if (indices) {
-        for (let i = 0; i < indices.length; i += 3) {
-          const i0 = indices[i]!
-          const i1 = indices[i + 1]!
-          const i2 = indices[i + 2]!
-
-          const v0: Point3 = {
-            x: positions[i0 * 3]!,
-            y: positions[i0 * 3 + 1]!,
-            z: positions[i0 * 3 + 2]!,
-          }
-          const v1: Point3 = {
-            x: positions[i1 * 3]!,
-            y: positions[i1 * 3 + 1]!,
-            z: positions[i1 * 3 + 2]!,
-          }
-          const v2: Point3 = {
-            x: positions[i2 * 3]!,
-            y: positions[i2 * 3 + 1]!,
-            z: positions[i2 * 3 + 2]!,
-          }
-
-          let normal: Point3
-          if (normals) {
-            // Average normals of the three vertices
-            const n: Point3 = {
-              x: (normals[i0 * 3]! + normals[i1 * 3]! + normals[i2 * 3]!) / 3,
-              y:
-                (normals[i0 * 3 + 1]! +
-                  normals[i1 * 3 + 1]! +
-                  normals[i2 * 3 + 1]!) /
-                3,
-              z:
-                (normals[i0 * 3 + 2]! +
-                  normals[i1 * 3 + 2]! +
-                  normals[i2 * 3 + 2]!) /
-                3,
-            }
-            normal = n
-          } else {
-            // Compute the source normal before baking the node transform
-            normal = computeNormal(v0, v1, v2)
-          }
-
-          // Get triangle color from vertex colors or material
-          let triangleColor: [number, number, number, number] | undefined
-          if (vertexColors) {
-            // Average the three vertex colors
-            // Note: COLOR_0 can be RGB or RGBA, we'll handle both
-            const componentsPerColor = vertexColors.length / vertexCount
-            if (componentsPerColor === 3) {
-              // RGB
-              triangleColor = [
-                Math.round(
-                  ((vertexColors[i0 * 3]! +
-                    vertexColors[i1 * 3]! +
-                    vertexColors[i2 * 3]!) /
-                    3) *
-                    255,
-                ),
-                Math.round(
-                  ((vertexColors[i0 * 3 + 1]! +
-                    vertexColors[i1 * 3 + 1]! +
-                    vertexColors[i2 * 3 + 1]!) /
-                    3) *
-                    255,
-                ),
-                Math.round(
-                  ((vertexColors[i0 * 3 + 2]! +
-                    vertexColors[i1 * 3 + 2]! +
-                    vertexColors[i2 * 3 + 2]!) /
-                    3) *
-                    255,
-                ),
-                1.0,
-              ]
-            } else if (componentsPerColor === 4) {
-              // RGBA
-              triangleColor = [
-                Math.round(
-                  ((vertexColors[i0 * 4]! +
-                    vertexColors[i1 * 4]! +
-                    vertexColors[i2 * 4]!) /
-                    3) *
-                    255,
-                ),
-                Math.round(
-                  ((vertexColors[i0 * 4 + 1]! +
-                    vertexColors[i1 * 4 + 1]! +
-                    vertexColors[i2 * 4 + 1]!) /
-                    3) *
-                    255,
-                ),
-                Math.round(
-                  ((vertexColors[i0 * 4 + 2]! +
-                    vertexColors[i1 * 4 + 2]! +
-                    vertexColors[i2 * 4 + 2]!) /
-                    3) *
-                    255,
-                ),
-                (vertexColors[i0 * 4 + 3]! +
-                  vertexColors[i1 * 4 + 3]! +
-                  vertexColors[i2 * 4 + 3]!) /
-                  3,
-              ]
-            }
-          } else {
-            triangleColor = materialColor
-          }
-
-          triangles.push(
-            applyNodeTransformToTriangle(
-              { vertices: [v0, v1, v2], normal, color: triangleColor },
-              worldMatrix,
-            ),
-          )
+        const v1: Point3 = {
+          x: positions[i1 * 3]!,
+          y: positions[i1 * 3 + 1]!,
+          z: positions[i1 * 3 + 2]!,
         }
-      } else {
-        // No indices, vertices are in order
-        for (let i = 0; i < vertexCount; i += 3) {
-          const v0: Point3 = {
-            x: positions[i * 3]!,
-            y: positions[i * 3 + 1]!,
-            z: positions[i * 3 + 2]!,
-          }
-          const v1: Point3 = {
-            x: positions[(i + 1) * 3]!,
-            y: positions[(i + 1) * 3 + 1]!,
-            z: positions[(i + 1) * 3 + 2]!,
-          }
-          const v2: Point3 = {
-            x: positions[(i + 2) * 3]!,
-            y: positions[(i + 2) * 3 + 1]!,
-            z: positions[(i + 2) * 3 + 2]!,
-          }
-
-          let normal: Point3
-          if (normals) {
-            const n: Point3 = {
-              x:
-                (normals[i * 3]! +
-                  normals[(i + 1) * 3]! +
-                  normals[(i + 2) * 3]!) /
-                3,
-              y:
-                (normals[i * 3 + 1]! +
-                  normals[(i + 1) * 3 + 1]! +
-                  normals[(i + 2) * 3 + 1]!) /
-                3,
-              z:
-                (normals[i * 3 + 2]! +
-                  normals[(i + 1) * 3 + 2]! +
-                  normals[(i + 2) * 3 + 2]!) /
-                3,
-            }
-            normal = n
-          } else {
-            normal = computeNormal(v0, v1, v2)
-          }
-
-          // Get triangle color from vertex colors or material
-          let triangleColor: [number, number, number, number] | undefined
-          if (vertexColors) {
-            // Average the three vertex colors
-            const componentsPerColor = vertexColors.length / vertexCount
-            if (componentsPerColor === 3) {
-              // RGB
-              triangleColor = [
-                Math.round(
-                  ((vertexColors[i * 3]! +
-                    vertexColors[(i + 1) * 3]! +
-                    vertexColors[(i + 2) * 3]!) /
-                    3) *
-                    255,
-                ),
-                Math.round(
-                  ((vertexColors[i * 3 + 1]! +
-                    vertexColors[(i + 1) * 3 + 1]! +
-                    vertexColors[(i + 2) * 3 + 1]!) /
-                    3) *
-                    255,
-                ),
-                Math.round(
-                  ((vertexColors[i * 3 + 2]! +
-                    vertexColors[(i + 1) * 3 + 2]! +
-                    vertexColors[(i + 2) * 3 + 2]!) /
-                    3) *
-                    255,
-                ),
-                1.0,
-              ]
-            } else if (componentsPerColor === 4) {
-              // RGBA
-              triangleColor = [
-                Math.round(
-                  ((vertexColors[i * 4]! +
-                    vertexColors[(i + 1) * 4]! +
-                    vertexColors[(i + 2) * 4]!) /
-                    3) *
-                    255,
-                ),
-                Math.round(
-                  ((vertexColors[i * 4 + 1]! +
-                    vertexColors[(i + 1) * 4 + 1]! +
-                    vertexColors[(i + 2) * 4 + 1]!) /
-                    3) *
-                    255,
-                ),
-                Math.round(
-                  ((vertexColors[i * 4 + 2]! +
-                    vertexColors[(i + 1) * 4 + 2]! +
-                    vertexColors[(i + 2) * 4 + 2]!) /
-                    3) *
-                    255,
-                ),
-                (vertexColors[i * 4 + 3]! +
-                  vertexColors[(i + 1) * 4 + 3]! +
-                  vertexColors[(i + 2) * 4 + 3]!) /
-                  3,
-              ]
-            }
-          } else {
-            triangleColor = materialColor
-          }
-
-          triangles.push(
-            applyNodeTransformToTriangle(
-              { vertices: [v0, v1, v2], normal, color: triangleColor },
-              worldMatrix,
-            ),
-          )
+        const v2: Point3 = {
+          x: positions[i2 * 3]!,
+          y: positions[i2 * 3 + 1]!,
+          z: positions[i2 * 3 + 2]!,
         }
+
+        let normal: Point3
+        if (normals) {
+          // Average normals of the three vertices
+          const n: Point3 = {
+            x: (normals[i0 * 3]! + normals[i1 * 3]! + normals[i2 * 3]!) / 3,
+            y:
+              (normals[i0 * 3 + 1]! +
+                normals[i1 * 3 + 1]! +
+                normals[i2 * 3 + 1]!) /
+              3,
+            z:
+              (normals[i0 * 3 + 2]! +
+                normals[i1 * 3 + 2]! +
+                normals[i2 * 3 + 2]!) /
+              3,
+          }
+          normal = n
+        } else {
+          // Compute the source normal before baking the node transform
+          normal = computeNormal(v0, v1, v2)
+        }
+
+        // Get triangle color from vertex colors or material
+        let triangleColor: [number, number, number, number] | undefined
+        if (vertexColors) {
+          // Average the three vertex colors
+          // Note: COLOR_0 can be RGB or RGBA, we'll handle both
+          const componentsPerColor = vertexColors.length / vertexCount
+          if (componentsPerColor === 3) {
+            // RGB
+            triangleColor = [
+              Math.round(
+                ((vertexColors[i0 * 3]! +
+                  vertexColors[i1 * 3]! +
+                  vertexColors[i2 * 3]!) /
+                  3) *
+                  255,
+              ),
+              Math.round(
+                ((vertexColors[i0 * 3 + 1]! +
+                  vertexColors[i1 * 3 + 1]! +
+                  vertexColors[i2 * 3 + 1]!) /
+                  3) *
+                  255,
+              ),
+              Math.round(
+                ((vertexColors[i0 * 3 + 2]! +
+                  vertexColors[i1 * 3 + 2]! +
+                  vertexColors[i2 * 3 + 2]!) /
+                  3) *
+                  255,
+              ),
+              1.0,
+            ]
+          } else if (componentsPerColor === 4) {
+            // RGBA
+            triangleColor = [
+              Math.round(
+                ((vertexColors[i0 * 4]! +
+                  vertexColors[i1 * 4]! +
+                  vertexColors[i2 * 4]!) /
+                  3) *
+                  255,
+              ),
+              Math.round(
+                ((vertexColors[i0 * 4 + 1]! +
+                  vertexColors[i1 * 4 + 1]! +
+                  vertexColors[i2 * 4 + 1]!) /
+                  3) *
+                  255,
+              ),
+              Math.round(
+                ((vertexColors[i0 * 4 + 2]! +
+                  vertexColors[i1 * 4 + 2]! +
+                  vertexColors[i2 * 4 + 2]!) /
+                  3) *
+                  255,
+              ),
+              (vertexColors[i0 * 4 + 3]! +
+                vertexColors[i1 * 4 + 3]! +
+                vertexColors[i2 * 4 + 3]!) /
+                3,
+            ]
+          }
+        } else {
+          triangleColor = materialColor
+        }
+
+        triangles.push({
+          vertices: [v0, v1, v2],
+          normal,
+          color: triangleColor,
+        })
+      }
+    } else {
+      // No indices, vertices are in order
+      for (let i = 0; i < vertexCount; i += 3) {
+        const v0: Point3 = {
+          x: positions[i * 3]!,
+          y: positions[i * 3 + 1]!,
+          z: positions[i * 3 + 2]!,
+        }
+        const v1: Point3 = {
+          x: positions[(i + 1) * 3]!,
+          y: positions[(i + 1) * 3 + 1]!,
+          z: positions[(i + 1) * 3 + 2]!,
+        }
+        const v2: Point3 = {
+          x: positions[(i + 2) * 3]!,
+          y: positions[(i + 2) * 3 + 1]!,
+          z: positions[(i + 2) * 3 + 2]!,
+        }
+
+        let normal: Point3
+        if (normals) {
+          const n: Point3 = {
+            x:
+              (normals[i * 3]! +
+                normals[(i + 1) * 3]! +
+                normals[(i + 2) * 3]!) /
+              3,
+            y:
+              (normals[i * 3 + 1]! +
+                normals[(i + 1) * 3 + 1]! +
+                normals[(i + 2) * 3 + 1]!) /
+              3,
+            z:
+              (normals[i * 3 + 2]! +
+                normals[(i + 1) * 3 + 2]! +
+                normals[(i + 2) * 3 + 2]!) /
+              3,
+          }
+          normal = n
+        } else {
+          normal = computeNormal(v0, v1, v2)
+        }
+
+        // Get triangle color from vertex colors or material
+        let triangleColor: [number, number, number, number] | undefined
+        if (vertexColors) {
+          // Average the three vertex colors
+          const componentsPerColor = vertexColors.length / vertexCount
+          if (componentsPerColor === 3) {
+            // RGB
+            triangleColor = [
+              Math.round(
+                ((vertexColors[i * 3]! +
+                  vertexColors[(i + 1) * 3]! +
+                  vertexColors[(i + 2) * 3]!) /
+                  3) *
+                  255,
+              ),
+              Math.round(
+                ((vertexColors[i * 3 + 1]! +
+                  vertexColors[(i + 1) * 3 + 1]! +
+                  vertexColors[(i + 2) * 3 + 1]!) /
+                  3) *
+                  255,
+              ),
+              Math.round(
+                ((vertexColors[i * 3 + 2]! +
+                  vertexColors[(i + 1) * 3 + 2]! +
+                  vertexColors[(i + 2) * 3 + 2]!) /
+                  3) *
+                  255,
+              ),
+              1.0,
+            ]
+          } else if (componentsPerColor === 4) {
+            // RGBA
+            triangleColor = [
+              Math.round(
+                ((vertexColors[i * 4]! +
+                  vertexColors[(i + 1) * 4]! +
+                  vertexColors[(i + 2) * 4]!) /
+                  3) *
+                  255,
+              ),
+              Math.round(
+                ((vertexColors[i * 4 + 1]! +
+                  vertexColors[(i + 1) * 4 + 1]! +
+                  vertexColors[(i + 2) * 4 + 1]!) /
+                  3) *
+                  255,
+              ),
+              Math.round(
+                ((vertexColors[i * 4 + 2]! +
+                  vertexColors[(i + 1) * 4 + 2]! +
+                  vertexColors[(i + 2) * 4 + 2]!) /
+                  3) *
+                  255,
+              ),
+              (vertexColors[i * 4 + 3]! +
+                vertexColors[(i + 1) * 4 + 3]! +
+                vertexColors[(i + 2) * 4 + 3]!) /
+                3,
+            ]
+          }
+        } else {
+          triangleColor = materialColor
+        }
+
+        triangles.push({
+          vertices: [v0, v1, v2],
+          normal,
+          color: triangleColor,
+        })
       }
     }
   }
