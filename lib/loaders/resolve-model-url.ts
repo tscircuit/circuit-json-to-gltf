@@ -12,13 +12,25 @@ function normalizeWindowsPath(path: string): string {
   return path.replace(/\\/g, "/")
 }
 
+function encodeFilePathSegments(normalizedPath: string): string {
+  return normalizedPath
+    .split("/")
+    .map((segment, index) => {
+      if (index === 0 && /^[A-Za-z]:$/.test(segment)) {
+        return segment
+      }
+      return encodeURIComponent(segment)
+    })
+    .join("/")
+}
+
 function toFileUrlFromAbsolutePath(path: string): string {
   if (WINDOWS_ABSOLUTE_PATH_REGEX.test(path)) {
     const normalized = normalizeWindowsPath(path)
-    return `file:///${normalized}`
+    return `file:///${encodeFilePathSegments(normalized)}`
   }
 
-  return `file://${path}`
+  return `file://${encodeFilePathSegments(path)}`
 }
 
 export interface NodeModulesPackageInfo {
@@ -35,7 +47,7 @@ export interface NodeModulesPackageInfo {
 export function extractPackageInfoFromNodeModulesPath(
   requestPath: string,
 ): NodeModulesPackageInfo | null {
-  let path = requestPath.replace(/^\/?(\.\/)?/, "")
+  let path = normalizeWindowsPath(requestPath).replace(/^\/?(\.\/)?/, "")
 
   if (!path.startsWith("node_modules/")) {
     return null
@@ -60,8 +72,14 @@ export function extractPackageInfoFromNodeModulesPath(
       const dotIndex = scopedName.indexOf(".")
       const author = scopedName.slice(0, dotIndex)
       const pkg = scopedName.slice(dotIndex + 1)
+      if (!author || !pkg) {
+        return null
+      }
       packageName = `@${author}/${pkg}`
     } else {
+      if (!scopedName) {
+        return null
+      }
       packageName = `${scope}/${scopedName}`
     }
   } else {
@@ -134,9 +152,8 @@ export async function resolveModelUrl(
   }
 
   if (isNodeRuntime) {
-    const cwd = normalizeWindowsPath(process.cwd())
-    const cwdAsBase = ensureTrailingSlash(cwd)
-    return new URL(url, `file://${cwdAsBase}`).toString()
+    const cwdUrl = ensureTrailingSlash(toFileUrlFromAbsolutePath(process.cwd()))
+    return new URL(url, cwdUrl).toString()
   }
 
   return url

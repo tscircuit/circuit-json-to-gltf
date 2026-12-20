@@ -62,7 +62,7 @@ function normalizeVector([x, y, z]: readonly [number, number, number]): [
 ] {
   const length = Math.hypot(x, y, z)
 
-  if (length === 0) {
+  if (!Number.isFinite(length) || length === 0) {
     return [0, 1, 0]
   }
 
@@ -93,10 +93,14 @@ function getVerticalFovRadians(opts?: CameraFitOptions): number {
   if (
     opts?.focalLength !== undefined &&
     opts.sensorHeight !== undefined &&
+    Number.isFinite(opts.focalLength) &&
+    Number.isFinite(opts.sensorHeight) &&
     opts.focalLength > 0 &&
     opts.sensorHeight > 0
   ) {
-    return 2 * Math.atan(opts.sensorHeight / (2 * opts.focalLength))
+    const fovFromFocal =
+      2 * Math.atan(opts.sensorHeight / (2 * opts.focalLength))
+    return Math.min(Math.max(fovFromFocal, 0.01), Math.PI - 0.01)
   }
 
   const fovDegrees = opts?.fov ?? (opts?.ortho ? DEFAULT_PSEUDO_ORTHO_FOV : 50)
@@ -199,7 +203,8 @@ export function getBestCameraPosition(
     -cameraDirection[2],
   ]
 
-  const worldUp: [number, number, number] = [0, 1, 0]
+  const worldUp: [number, number, number] =
+    Math.abs(dot(forward, [0, 1, 0])) > 0.999 ? [0, 0, 1] : [0, 1, 0]
   const right = normalizeVector(cross(forward, worldUp))
   const up = normalizeVector(cross(right, forward))
 

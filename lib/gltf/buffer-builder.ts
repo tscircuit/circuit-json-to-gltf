@@ -86,6 +86,11 @@ export class BufferBuilder {
   }
 
   align(alignment: number = 4) {
+    if (!Number.isInteger(alignment) || alignment < 1) {
+      throw new RangeError(
+        `Alignment must be a positive integer, got ${alignment}`,
+      )
+    }
     const remainder = this.offset % alignment
     if (remainder !== 0) {
       const padding = alignment - remainder
