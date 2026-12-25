@@ -1,6 +1,8 @@
 import type { Point } from "circuit-json"
 import {
   createCircleLoop,
+  createRectLoop,
+  createRoundedRectLoop,
   isValidLoop,
   normalizeLoop,
   rotateLoop,
@@ -35,12 +37,15 @@ export const createCutoutLoops = ({
         const height = isFiniteNumber(cutout.height) ? cutout.height : undefined
         if (!width || !height) continue
 
-        let loop: Vec2Point[] = [
-          { x: -width / 2, y: -height / 2 },
-          { x: width / 2, y: -height / 2 },
-          { x: width / 2, y: height / 2 },
-          { x: -width / 2, y: height / 2 },
-        ]
+        const cornerRadius =
+          "corner_radius" in cutout && isFiniteNumber(cutout.corner_radius)
+            ? cutout.corner_radius
+            : 0
+
+        let loop: Vec2Point[] =
+          cornerRadius > 0
+            ? createRoundedRectLoop({ width, height, segments, cornerRadius })
+            : createRectLoop({ width, height })
 
         const rotationRad = getCutoutRotationRadians(cutout.rotation)
         if (rotationRad !== 0) {

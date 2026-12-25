@@ -1,4 +1,4 @@
-import type { PcbPlatedHole, PcbHole } from "circuit-json"
+import type { PcbHole, PcbPlatedHole } from "circuit-json"
 import {
   createCircleLoop,
   createEllipseLoop,
@@ -38,12 +38,33 @@ export const createHoleLoops = ({
     const relY = -(hole.y - boardCenter.y)
     const holeShape = holeRecord.hole_shape as string | undefined
 
+    if (holeShape === "square") {
+      const side =
+        getNumberProperty(holeRecord, "hole_diameter") ??
+        getNumberProperty(holeRecord, "diameter")
+      if (!side) continue
+
+      const rotation = getNumberProperty(holeRecord, "ccw_rotation") ?? 0
+      const rotationRad = -(rotation * Math.PI) / 180
+      let loop = createRectLoop({ width: side, height: side })
+      if (rotationRad !== 0) {
+        loop = rotateLoop({ loop, angle: rotationRad })
+      }
+      loops.push(translateLoop({ loop, offset: { x: relX, y: relY } }))
+      continue
+    }
+
     if (holeShape === "rect") {
       const holeWidth = getNumberProperty(holeRecord, "hole_width")
       const holeHeight = getNumberProperty(holeRecord, "hole_height")
       if (!holeWidth || !holeHeight) continue
 
-      const loop = createRectLoop({ width: holeWidth, height: holeHeight })
+      const rotation = getNumberProperty(holeRecord, "ccw_rotation") ?? 0
+      const rotationRad = -(rotation * Math.PI) / 180
+      let loop = createRectLoop({ width: holeWidth, height: holeHeight })
+      if (rotationRad !== 0) {
+        loop = rotateLoop({ loop, angle: rotationRad })
+      }
       loops.push(translateLoop({ loop, offset: { x: relX, y: relY } }))
       continue
     }

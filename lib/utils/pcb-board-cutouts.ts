@@ -2,7 +2,12 @@ import type { Geom3 } from "@jscad/modeling/src/geometries/types"
 import type { Vec2 } from "@jscad/modeling/src/maths/types"
 import { extrudeLinear } from "@jscad/modeling/src/operations/extrusions"
 import { rotateZ, translate } from "@jscad/modeling/src/operations/transforms"
-import { cylinder, polygon, rectangle } from "@jscad/modeling/src/primitives"
+import {
+  cylinder,
+  polygon,
+  rectangle,
+  roundedRectangle,
+} from "@jscad/modeling/src/primitives"
 import type { PcbBoard, PcbCutout, Point } from "circuit-json"
 
 // Default drill quality segment counts ("fast")
@@ -125,7 +130,21 @@ export const createCutoutGeoms = (
         const relX = center.x - boardCenter.x
         const relY = -(center.y - boardCenter.y)
 
-        const rect2d = rectangle({ size: [width, height] })
+        const cornerRadius =
+          "corner_radius" in cutout && isFiniteNumber(cutout.corner_radius)
+            ? cutout.corner_radius
+            : 0
+        const maxRoundRadius = Math.max(0, Math.min(width, height) / 2 - 1e-4)
+        const roundRadius = Math.min(Math.max(0, cornerRadius), maxRoundRadius)
+
+        const rect2d =
+          roundRadius > 1e-8
+            ? roundedRectangle({
+                size: [width, height],
+                roundRadius,
+                segments,
+              })
+            : rectangle({ size: [width, height] })
         let geom = extrudeLinear({ height: thickness + 1 }, rect2d)
         geom = translate([0, 0, -(thickness + 1) / 2], geom)
 
