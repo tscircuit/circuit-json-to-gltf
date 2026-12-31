@@ -40,7 +40,18 @@ export async function loadOBJ({
   return mesh
 }
 
-function parseOBJ(
+function resolveObjIndex(
+  raw: string | undefined,
+  length: number,
+): number | undefined {
+  if (!raw) return undefined
+  const parsed = Number.parseInt(raw, 10)
+  if (!Number.isFinite(parsed) || parsed === 0) return undefined
+  const index = parsed < 0 ? length + parsed : parsed - 1
+  return index >= 0 && index < length ? index : undefined
+}
+
+export function parseOBJ(
   text: string,
   transform?: CoordinateTransformConfig,
 ): OBJMesh {
@@ -55,7 +66,11 @@ function parseOBJ(
   const materialIndexMap = new Map<string, number>()
 
   for (const line of lines) {
-    const trimmed = line.trim()
+    const commentIndex = line.indexOf("#")
+    const trimmed = (
+      commentIndex === -1 ? line : line.slice(0, commentIndex)
+    ).trim()
+    if (!trimmed) continue
     if (trimmed.startsWith("v ")) {
       const parts = trimmed.split(/\s+/)
       const x = parts[1]!
@@ -145,18 +160,21 @@ function parseOBJ(
     } else if (trimmed.startsWith("usemtl ")) {
       activeMaterial = trimmed.split(/\s+/)[1]!
     } else if (trimmed.startsWith("f ")) {
-      const parts = trimmed.slice(2).trim().split(/\s+/)
+      const parts = trimmed.slice(2).trim().split(/\s+/).filter(Boolean)
       const idxs = parts.map((p) => {
-        const [vi, ti, ni] = p.split("/") as [string, string?, string?]
+        const [vi, _ti, ni] = p.split("/") as [string, string?, string?]
         return {
-          v: parseInt(vi) - 1,
-          n: ni ? parseInt(ni) - 1 : undefined,
+          v: resolveObjIndex(vi, vertices.length),
+          n: resolveObjIndex(ni, normals.length),
         }
       })
       for (let i = 1; i < idxs.length - 1; i++) {
         const a = idxs[0]!
         const b = idxs[i]!
         const c = idxs[i + 1]!
+        if (a.v === undefined || b.v === undefined || c.v === undefined) {
+          continue
+        }
         const v0 = vertices[a.v]!
         const v1 = vertices[b.v]!
         const v2 = vertices[c.v]!
